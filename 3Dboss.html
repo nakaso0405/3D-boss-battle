@@ -2,26 +2,96 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D弾幕ボスバトル</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D弾幕ボスバトル プロトタイプ</title>
   <style>
-    html, body { margin: 0; padding: 0; overflow: hidden; background: #070913; color: #fff; font-family: sans-serif; }
-    #hud { position: fixed; top: 14px; left: 14px; z-index: 10; pointer-events: none; }
-    #hp-bar-wrap { width: 280px; height: 14px; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35); margin-top: 6px; }
-    #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ffae00); transition: width 0.08s linear; }
-    #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(0,0,0,0.65); z-index: 20; font-size: 28px; gap: 16px; }
-    button { padding: 10px 22px; font-size: 16px; cursor: pointer; border: none; border-radius: 6px; background: #38bdf8; color: #061018; font-weight: bold; }
+    * { box-sizing: border-box; margin: 0; padding: 0; touch-action: none; }
+    body {
+      background: #060812;
+      color: #eef3ff;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    #ui {
+      position: fixed;
+      inset: 14px;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .boss-bar-wrap {
+      width: min(520px, 90vw);
+      margin: 0 auto;
+      text-align: center;
+    }
+    .boss-name {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      color: #ff7b9c;
+      margin-bottom: 6px;
+      font-weight: 700;
+    }
+    .bar-bg {
+      height: 12px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    #bossHpBar {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #ff3b6b, #ffb347);
+      transition: width 0.08s linear;
+    }
+    .hud-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      font-size: 13px;
+      opacity: 0.9;
+    }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 8, 18, 0.78);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 10;
+    }
+    #overlay.show { display: flex; }
+    button {
+      pointer-events: auto;
+      padding: 10px 24px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      background: #4ea8de;
+      color: #060812;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <div id="hud">
-    <div>BOSS HP</div>
-    <div id="hp-bar-wrap"><div id="hp-bar"></div></div>
-    <div style="margin-top:8px; font-size:12px; opacity:0.8;">WASD / 矢印キー: 移動（Shiftで低速） / Space: ショット</div>
+  <div id="ui">
+    <div class="boss-bar-wrap">
+      <div class="boss-name">CORE SOVEREIGN</div>
+      <div class="bar-bg"><div id="bossHpBar"></div></div>
+    </div>
+    <div class="hud-bottom">
+      <div id="playerHpText">HP: 5</div>
+      <div id="phaseText">PHASE 1: SPIRAL</div>
+    </div>
   </div>
-  <div id="msg">
-    <div id="msg-text"></div>
-    <button id="retry-btn">もう一度</button>
+
+  <div id="overlay">
+    <h2 id="resultTitle">VICTORY</h2>
+    <button id="retryBtn">もう一度遊ぶ</button>
   </div>
 
   <script type="importmap">
@@ -35,193 +105,227 @@
     import * as THREE from 'three';
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x070913, 0.025);
+    scene.fog = new THREE.FogExp2(0x060812, 0.022);
 
-    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
-    camera.position.set(0, 14, 18);
-    camera.lookAt(0, 0, -2);
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 9.5, 16);
+    camera.lookAt(0, 1.5, -2);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(innerWidth, innerHeight);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.body.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0x88aaff, 1.1));
+    // ライティング＆アリーナ
+    scene.add(new THREE.AmbientLight(0x88a4ff, 1.1));
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
-    dirLight.position.set(8, 18, 10);
+    dirLight.position.set(6, 14, 10);
     scene.add(dirLight);
 
-    // 戦場グリッド
-    const grid = new THREE.GridHelper(28, 28, 0x3b82f6, 0x172554);
-    grid.position.y = -1;
+    const grid = new THREE.GridHelper(24, 24, 0x385898, 0x182544);
+    grid.position.y = -1.2;
     scene.add(grid);
 
     // ボス
     const boss = new THREE.Mesh(
-      new THREE.OctahedronGeometry(2.1, 1),
-      new THREE.MeshStandardMaterial({ color: 0xff3b6b, emissive: 0x550820, wireframe: false })
+      new THREE.OctahedronGeometry(1.7, 1),
+      new THREE.MeshStandardMaterial({ color: 0xff477e, emissive: 0x550022, wireframe: false })
     );
-    boss.position.set(0, 1, -8);
+    boss.position.set(0, 1.5, -6);
     scene.add(boss);
 
     // 自機
     const player = new THREE.Mesh(
-      new THREE.ConeGeometry(0.6, 1.5, 6),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0c4a6e })
+      new THREE.ConeGeometry(0.55, 1.3, 6),
+      new THREE.MeshStandardMaterial({ color: 0x56cfe1, emissive: 0x114455 })
     );
     player.rotation.x = -Math.PI / 2;
-    player.position.set(0, 0, 7);
+    player.position.set(0, 0, 6);
     scene.add(player);
 
-    // 自機の当たり判定コア
-    const hitCore = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    hitCore.position.copy(player.position);
-    scene.add(hitCore);
+    // 状態管理
+    let bossHp = 250;
+    const maxBossHp = 250;
+    let playerHp = 5;
+    let invulnTimer = 0;
+    let gameOver = false;
+    let elapsed = 0;
+    let spiralAngle = 0;
+    let patternTimer = 0;
+    let shotTimer = 0;
 
     const enemyBullets = [];
     const playerBullets = [];
-    const eBulletGeo = new THREE.SphereGeometry(0.38, 10, 10);
-    const eBulletMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-    const pBulletGeo = new THREE.BoxGeometry(0.22, 0.22, 1.1);
-    const pBulletMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
 
-    const keys = {};
-    addEventListener('keydown', e => keys[e.code] = true);
-    addEventListener('keyup', e => keys[e.code] = false);
-    addEventListener('resize', () => {
-      camera.aspect = innerWidth / innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(innerWidth, innerHeight);
+    const bulletGeo = new THREE.SphereGeometry(0.28, 10, 10);
+    const enemyBulletMat = new THREE.MeshBasicMaterial({ color: 0xffbe0b });
+    const playerBulletGeo = new THREE.BoxGeometry(0.16, 0.16, 0.9);
+    const playerBulletMat = new THREE.MeshBasicMaterial({ color: 0x72efdd });
+
+    // 操作（ポインタードラッグ / マウス移動）
+    const targetPos = new THREE.Vector2(0, 6);
+    let pointerDown = false;
+
+    function updateTargetFromClient(x, y) {
+      const nx = (x / window.innerWidth) * 2 - 1;
+      const ny = (y / window.innerHeight) * 2 - 1;
+      targetPos.x = THREE.MathUtils.clamp(nx * 7.5, -7.5, 7.5);
+      targetPos.y = THREE.MathUtils.clamp(6 + ny * 4.5, 1.5, 8.5);
+    }
+
+    window.addEventListener('pointerdown', (e) => { pointerDown = true; updateTargetFromClient(e.clientX, e.clientY); });
+    window.addEventListener('pointermove', (e) => {
+      if (pointerDown || e.pointerType === 'mouse') updateTargetFromClient(e.clientX, e.clientY);
     });
+    window.addEventListener('pointerup', () => { pointerDown = false; });
 
-    let bossHp = 300;
-    const maxHp = 300;
-    let gameOver = false;
-    let elapsed = 0;
-    let spiralTimer = 0;
-    let ringTimer = 0;
-    let shotTimer = 0;
-
-    function spawnEnemyBullet(vx, vz) {
-      const m = new THREE.Mesh(eBulletGeo, eBulletMat);
-      m.position.set(boss.position.x, 0, boss.position.z);
+    function spawnEnemyBullet(vx, vz, colorHex = 0xffbe0b) {
+      const m = new THREE.Mesh(bulletGeo, new THREE.MeshBasicMaterial({ color: colorHex }));
+      m.position.set(boss.position.x, 0.2, boss.position.z);
+      m.userData = { vx, vz };
       scene.add(m);
-      enemyBullets.push({ mesh: m, vx, vz, life: 6 });
+      enemyBullets.push(m);
     }
 
     function spawnPlayerBullet() {
-      const m = new THREE.Mesh(pBulletGeo, pBulletMat);
-      m.position.set(player.position.x, 0, player.position.z - 0.8);
+      const m = new THREE.Mesh(playerBulletGeo, playerBulletMat);
+      m.position.set(player.position.x, 0.2, player.position.z - 0.7);
       scene.add(m);
-      playerBullets.push({ mesh: m, vz: -28, life: 2 });
+      playerBullets.push(m);
     }
 
-    function endGame(text) {
+    function firePattern(dt) {
+      patternTimer += dt;
+      const phase = bossHp > maxBossHp * 0.5 ? 1 : 2;
+      document.getElementById('phaseText').textContent =
+        phase === 1 ? 'PHASE 1: SPIRAL & RING' : 'PHASE 2: AIMED BURST';
+
+      if (phase === 1) {
+        if (patternTimer >= 0.11) {
+          patternTimer = 0;
+          spiralAngle += 0.34;
+          for (let i = 0; i < 4; i++) {
+            const a = spiralAngle + (Math.PI / 2) * i;
+            spawnEnemyBullet(Math.cos(a) * 6.5, Math.sin(a) * 6.5, 0xffbe0b);
+          }
+        }
+      } else {
+        if (patternTimer >= 0.45) {
+          patternTimer = 0;
+          const dx = player.position.x - boss.position.x;
+          const dz = player.position.z - boss.position.z;
+          const baseAngle = Math.atan2(dz, dx);
+          for (let k = -2; k <= 2; k++) {
+            const a = baseAngle + k * 0.16;
+            spawnEnemyBullet(Math.cos(a) * 8.5, Math.sin(a) * 8.5, 0xff595e);
+          }
+        }
+      }
+    }
+
+    function endGame(win) {
       gameOver = true;
-      document.getElementById('msg-text').textContent = text;
-      document.getElementById('msg').style.display = 'flex';
+      document.getElementById('resultTitle').textContent = win ? 'BOSS DEFEATED!' : 'GAME OVER';
+      document.getElementById('overlay').classList.add('show');
     }
 
-    document.getElementById('retry-btn').onclick = () => location.reload();
+    document.getElementById('retryBtn').addEventListener('click', () => {
+      bossHp = maxBossHp;
+      playerHp = 5;
+      invulnTimer = 0;
+      gameOver = false;
+      targetPos.set(0, 6);
+      player.position.set(0, 0, 6);
+      for (const b of [...enemyBullets, ...playerBullets]) scene.remove(b);
+      enemyBullets.length = 0;
+      playerBullets.length = 0;
+      document.getElementById('bossHpBar').style.width = '100%';
+      document.getElementById('playerHpText').textContent = 'HP: 5';
+      document.getElementById('overlay').classList.remove('show');
+    });
 
-    let last = performance.now();
-    function loop(now) {
-      const dt = Math.min((now - last) / 1000, 0.05);
-      last = now;
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
 
       if (!gameOver) {
         elapsed += dt;
         boss.rotation.y += dt * 1.4;
-        boss.position.x = Math.sin(elapsed * 1.1) * 5.5;
+        boss.rotation.x += dt * 0.7;
+        boss.position.x = Math.sin(elapsed * 1.1) * 4.2;
 
-        // 自機移動
-        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 5.5 : 10.5;
-        let mx = 0, mz = 0;
-        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
-        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
-        if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
-        if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
-        if (mx || mz) {
-          const len = Math.hypot(mx, mz);
-          player.position.x += (mx / len) * speed * dt;
-          player.position.z += (mz / len) * speed * dt;
-          player.position.x = THREE.MathUtils.clamp(player.position.x, -11, 11);
-          player.position.z = THREE.MathUtils.clamp(player.position.z, -4, 11);
+        player.position.x = THREE.MathUtils.lerp(player.position.x, targetPos.x, 1 - Math.exp(-16 * dt));
+        player.position.z = THREE.MathUtils.lerp(player.position.z, targetPos.y, 1 - Math.exp(-16 * dt));
+
+        if (invulnTimer > 0) {
+          invulnTimer -= dt;
+          player.visible = Math.floor(invulnTimer * 20) % 2 === 0;
+        } else {
+          player.visible = true;
         }
-        hitCore.position.copy(player.position);
 
-        // 自機ショット
-        shotTimer -= dt;
-        if ((keys['Space'] || keys['KeyZ']) && shotTimer <= 0) {
+        shotTimer += dt;
+        if (shotTimer >= 0.14) {
+          shotTimer = 0;
           spawnPlayerBullet();
-          shotTimer = 0.09;
         }
 
-        // 螺旋弾幕
-        spiralTimer -= dt;
-        if (spiralTimer <= 0) {
-          const baseAngle = elapsed * 3.2;
-          for (let i = 0; i < 4; i++) {
-            const a = baseAngle + (Math.PI * 2 * i) / 4;
-            spawnEnemyBullet(Math.cos(a) * 6.5, Math.sin(a) * 6.5);
-          }
-          spiralTimer = 0.14;
-        }
+        firePattern(dt);
 
-        // 円形リング弾幕
-        ringTimer -= dt;
-        if (ringTimer <= 0) {
-          const count = 18;
-          const offset = elapsed * 0.7;
-          for (let i = 0; i < count; i++) {
-            const a = offset + (Math.PI * 2 * i) / count;
-            spawnEnemyBullet(Math.cos(a) * 5.2, Math.sin(a) * 5.2);
-          }
-          ringTimer = 1.6;
-        }
-
-        // 自機弾更新＆ボスヒット判定
+        // 自機弾移動＆ボスヒット判定
         for (let i = playerBullets.length - 1; i >= 0; i--) {
-          const b = playerBullets[i];
-          b.mesh.position.z += b.vz * dt;
-          b.life -= dt;
-          if (b.mesh.position.distanceTo(boss.position) < 2.3) {
-            bossHp = Math.max(0, bossHp - 5);
-            document.getElementById('hp-bar').style.width = `${(bossHp / maxHp) * 100}%`;
-            scene.remove(b.mesh);
+          const pb = playerBullets[i];
+          pb.position.z -= 22 * dt;
+          if (pb.position.distanceTo(boss.position) < 2.0) {
+            bossHp = Math.max(0, bossHp - 4);
+            document.getElementById('bossHpBar').style.width = `${(bossHp / maxBossHp) * 100}%`;
+            scene.remove(pb);
             playerBullets.splice(i, 1);
-            if (bossHp <= 0) { endGame('BOSS DEFEATED!'); break; }
+            if (bossHp <= 0) { endGame(true); break; }
             continue;
           }
-          if (b.life <= 0) {
-            scene.remove(b.mesh);
+          if (pb.position.z < -20) {
+            scene.remove(pb);
             playerBullets.splice(i, 1);
           }
         }
 
-        // 敵弾更新＆自機被弾判定
+        // 敵弾移動＆自機ヒット判定（当たり判定はやや小さめ）
         for (let i = enemyBullets.length - 1; i >= 0; i--) {
-          const b = enemyBullets[i];
-          b.mesh.position.x += b.vx * dt;
-          b.mesh.position.z += b.vz * dt;
-          b.life -= dt;
-          if (b.mesh.position.distanceTo(hitCore.position) < 0.65) {
-            endGame('GAME OVER');
-            break;
+          const eb = enemyBullets[i];
+          eb.position.x += eb.userData.vx * dt;
+          eb.position.z += eb.userData.vz * dt;
+
+          const dx = eb.position.x - player.position.x;
+          const dz = eb.position.z - player.position.z;
+          if (invulnTimer <= 0 && Math.hypot(dx, dz) < 0.52) {
+            playerHp -= 1;
+            invulnTimer = 1.0;
+            document.getElementById('playerHpText').textContent = `HP: ${playerHp}`;
+            scene.remove(eb);
+            enemyBullets.splice(i, 1);
+            if (playerHp <= 0) { endGame(false); break; }
+            continue;
           }
-          if (b.life <= 0) {
-            scene.remove(b.mesh);
+
+          if (Math.abs(eb.position.x) > 16 || eb.position.z > 16 || eb.position.z < -16) {
+            scene.remove(eb);
             enemyBullets.splice(i, 1);
           }
         }
       }
 
       renderer.render(scene, camera);
-      requestAnimationFrame(loop);
     }
-    requestAnimationFrame(loop);
+    requestAnimationFrame(animate);
   </script>
 </body>
 </html>
