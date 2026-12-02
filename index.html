@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>合言葉マッチングテスト</title>
+  <!-- PeerJSを読み込む -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 20px; text-align: center; }
+    input, button { font-size: 16px; padding: 10px; margin: 5px; }
+    #log { margin-top: 20px; padding: 10px; background: #f0f0f0; min-height: 100px; text-align: left; }
+  </style>
+</head>
+<body>
+
+  <h2>合言葉マッチング</h2>
+  <input type="text" id="room-word" placeholder="合言葉を入力 (例: 1234)">
+  <br>
+  <button onclick="createRoom()">部屋を作る（ホスト）</button>
+  <button onclick="joinRoom()">部屋に入る（ゲスト）</button>
+
+  <div id="game-area" style="display:none; margin-top: 20px;">
+    <button onclick="sendAction()">「攻撃！」を送る</button>
+  </div>
+
+  <div id="log">ログ：<br></div>
+
+  <script>
+    // 他の人のアプリとIDが被らないための接頭辞（好きな英数字に変えてOK）
+    const APP_PREFIX = "my-original-game-room-";
+    let peer = null;
+    let conn = null;
+
+    function addLog(text) {
+      document.getElementById("log").innerHTML += text + "<br>";
+    }
+
+    // 1. 部屋を作る（ホスト側の処理）
+    function createRoom() {
+      const word = document.getElementById("room-word").value.trim();
+      if (!word) return alert("合言葉を入れてください");
+
+      const roomId = APP_PREFIX + word;
+      peer = new Peer(roomId); // 指定した合言葉でIDを作成
+
+      peer.on("open", () => {
+        addLog(`部屋「${word}」を作成しました。友達を待っています...`);
+      });
+
+      // 友達が接続してきたときの処理
+      peer.on("connection", (connection) => {
+        conn = connection;
+        setupConnection();
+      });
+
+      peer.on("error", (err) => {
+        if (err.type === "unavailable-id") {
+          addLog("エラー：その合言葉はすでに使われています。別の言葉にしてください。");
+        } else {
+          addLog("エラー：" + err.type);
+        }
+      });
+    }
+
+    // 2. 部屋に入る（ゲスト側の処理）
+    function joinRoom() {
+      const word = document.getElementById("room-word").value.trim();
+      if (!word) return alert("合言葉を入れてください");
+
+      const targetId = APP_PREFIX + word;
+      peer = new Peer(); // ゲスト側は自分のIDは自動生成（空欄）でOK
+
+      peer.on("open", () => {
+        addLog(`部屋「${word}」を探しています...`);
+        conn = peer.connect(targetId); // ホストのIDに接続
+        setupConnection();
+      });
+
+      peer.on("error", (err) => {
+        addLog("接続エラー（部屋が見つからないか、合言葉が違います）");
+      });
+    }
+
+    // 3. 接続が確立した後の共通処理
+    function setupConnection() {
+      conn.on("open", () => {
+        addLog("★ マッチング成功！通信開始！");
+        document.getElementById("game-area").style.display = "block";
+      });
+
+      // 相手からデータを受け取ったときの処理
+      conn.on("data", (data) => {
+        addLog(`相手からの受信: ${JSON.stringify(data)}`);
+        
+        // ここで受け取ったデータに応じてゲーム画面を動かす
+        if (data.type === "attack") {
+          addLog("→ ダメージを受けた！");
+        }
+      });
+
+      conn.on("close", () => {
+        addLog("相手との通信が切断されました。");
+      });
+    }
+
+    // 4. 相手にデータを送る処理
+    function sendAction() {
+      if (conn && conn.open) {
+        const payload = { type: "attack", power: 10 };
+        conn.send(payload);
+        addLog("自分：攻撃データを送信しました");
+      }
+    }
+  </script>
+</body>
+</html>
