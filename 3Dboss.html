@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D弾幕ボスバトル</title>
+  <style>
+    html, body { margin: 0; padding: 0; overflow: hidden; background: #070913; color: #fff; font-family: sans-serif; }
+    #hud { position: fixed; top: 14px; left: 14px; z-index: 10; pointer-events: none; }
+    #hp-bar-wrap { width: 280px; height: 14px; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35); margin-top: 6px; }
+    #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ffae00); transition: width 0.08s linear; }
+    #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(0,0,0,0.65); z-index: 20; font-size: 28px; gap: 16px; }
+    button { padding: 10px 22px; font-size: 16px; cursor: pointer; border: none; border-radius: 6px; background: #38bdf8; color: #061018; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div>BOSS HP</div>
+    <div id="hp-bar-wrap"><div id="hp-bar"></div></div>
+    <div style="margin-top:8px; font-size:12px; opacity:0.8;">WASD / 矢印キー: 移動（Shiftで低速） / Space: ショット</div>
+  </div>
+  <div id="msg">
+    <div id="msg-text"></div>
+    <button id="retry-btn">もう一度</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x070913, 0.025);
+
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
+    camera.position.set(0, 14, 18);
+    camera.lookAt(0, 0, -2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0x88aaff, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(8, 18, 10);
+    scene.add(dirLight);
+
+    // 戦場グリッド
+    const grid = new THREE.GridHelper(28, 28, 0x3b82f6, 0x172554);
+    grid.position.y = -1;
+    scene.add(grid);
+
+    // ボス
+    const boss = new THREE.Mesh(
+      new THREE.OctahedronGeometry(2.1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xff3b6b, emissive: 0x550820, wireframe: false })
+    );
+    boss.position.set(0, 1, -8);
+    scene.add(boss);
+
+    // 自機
+    const player = new THREE.Mesh(
+      new THREE.ConeGeometry(0.6, 1.5, 6),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0c4a6e })
+    );
+    player.rotation.x = -Math.PI / 2;
+    player.position.set(0, 0, 7);
+    scene.add(player);
+
+    // 自機の当たり判定コア
+    const hitCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    hitCore.position.copy(player.position);
+    scene.add(hitCore);
+
+    const enemyBullets = [];
+    const playerBullets = [];
+    const eBulletGeo = new THREE.SphereGeometry(0.38, 10, 10);
+    const eBulletMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    const pBulletGeo = new THREE.BoxGeometry(0.22, 0.22, 1.1);
+    const pBulletMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+
+    const keys = {};
+    addEventListener('keydown', e => keys[e.code] = true);
+    addEventListener('keyup', e => keys[e.code] = false);
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    let bossHp = 300;
+    const maxHp = 300;
+    let gameOver = false;
+    let elapsed = 0;
+    let spiralTimer = 0;
+    let ringTimer = 0;
+    let shotTimer = 0;
+
+    function spawnEnemyBullet(vx, vz) {
+      const m = new THREE.Mesh(eBulletGeo, eBulletMat);
+      m.position.set(boss.position.x, 0, boss.position.z);
+      scene.add(m);
+      enemyBullets.push({ mesh: m, vx, vz, life: 6 });
+    }
+
+    function spawnPlayerBullet() {
+      const m = new THREE.Mesh(pBulletGeo, pBulletMat);
+      m.position.set(player.position.x, 0, player.position.z - 0.8);
+      scene.add(m);
+      playerBullets.push({ mesh: m, vz: -28, life: 2 });
+    }
+
+    function endGame(text) {
+      gameOver = true;
+      document.getElementById('msg-text').textContent = text;
+      document.getElementById('msg').style.display = 'flex';
+    }
+
+    document.getElementById('retry-btn').onclick = () => location.reload();
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      if (!gameOver) {
+        elapsed += dt;
+        boss.rotation.y += dt * 1.4;
+        boss.position.x = Math.sin(elapsed * 1.1) * 5.5;
+
+        // 自機移動
+        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 5.5 : 10.5;
+        let mx = 0, mz = 0;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+        if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
+        if (mx || mz) {
+          const len = Math.hypot(mx, mz);
+          player.position.x += (mx / len) * speed * dt;
+          player.position.z += (mz / len) * speed * dt;
+          player.position.x = THREE.MathUtils.clamp(player.position.x, -11, 11);
+          player.position.z = THREE.MathUtils.clamp(player.position.z, -4, 11);
+        }
+        hitCore.position.copy(player.position);
+
+        // 自機ショット
+        shotTimer -= dt;
+        if ((keys['Space'] || keys['KeyZ']) && shotTimer <= 0) {
+          spawnPlayerBullet();
+          shotTimer = 0.09;
+        }
+
+        // 螺旋弾幕
+        spiralTimer -= dt;
+        if (spiralTimer <= 0) {
+          const baseAngle = elapsed * 3.2;
+          for (let i = 0; i < 4; i++) {
+            const a = baseAngle + (Math.PI * 2 * i) / 4;
+            spawnEnemyBullet(Math.cos(a) * 6.5, Math.sin(a) * 6.5);
+          }
+          spiralTimer = 0.14;
+        }
+
+        // 円形リング弾幕
+        ringTimer -= dt;
+        if (ringTimer <= 0) {
+          const count = 18;
+          const offset = elapsed * 0.7;
+          for (let i = 0; i < count; i++) {
+            const a = offset + (Math.PI * 2 * i) / count;
+            spawnEnemyBullet(Math.cos(a) * 5.2, Math.sin(a) * 5.2);
+          }
+          ringTimer = 1.6;
+        }
+
+        // 自機弾更新＆ボスヒット判定
+        for (let i = playerBullets.length - 1; i >= 0; i--) {
+          const b = playerBullets[i];
+          b.mesh.position.z += b.vz * dt;
+          b.life -= dt;
+          if (b.mesh.position.distanceTo(boss.position) < 2.3) {
+            bossHp = Math.max(0, bossHp - 5);
+            document.getElementById('hp-bar').style.width = `${(bossHp / maxHp) * 100}%`;
+            scene.remove(b.mesh);
+            playerBullets.splice(i, 1);
+            if (bossHp <= 0) { endGame('BOSS DEFEATED!'); break; }
+            continue;
+          }
+          if (b.life <= 0) {
+            scene.remove(b.mesh);
+            playerBullets.splice(i, 1);
+          }
+        }
+
+        // 敵弾更新＆自機被弾判定
+        for (let i = enemyBullets.length - 1; i >= 0; i--) {
+          const b = enemyBullets[i];
+          b.mesh.position.x += b.vx * dt;
+          b.mesh.position.z += b.vz * dt;
+          b.life -= dt;
+          if (b.mesh.position.distanceTo(hitCore.position) < 0.65) {
+            endGame('GAME OVER');
+            break;
+          }
+          if (b.life <= 0) {
+            scene.remove(b.mesh);
+            enemyBullets.splice(i, 1);
+          }
+        }
+      }
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
