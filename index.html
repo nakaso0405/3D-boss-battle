@@ -2,116 +2,155 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>合言葉マッチングテスト</title>
-  <!-- PeerJSを読み込む -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>3D迷路プロトタイプ</title>
+  <!-- Three.jsの読み込み -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
-    body { font-family: sans-serif; padding: 20px; text-align: center; }
-    input, button { font-size: 16px; padding: 10px; margin: 5px; }
-    #log { margin-top: 20px; padding: 10px; background: #f0f0f0; min-height: 100px; text-align: left; }
+    body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
+    #ui { position: absolute; top: 10px; left: 10px; color: white; font-family: sans-serif; pointer-events: none; }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 16px; height: 16px;
+      margin: -8px 0 0 -8px; border: 2px solid rgba(0, 255, 100, 0.8); border-radius: 50%;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
-
-  <h2>合言葉マッチング</h2>
-  <input type="text" id="room-word" placeholder="合言葉を入力 (例: 1234)">
-  <br>
-  <button onclick="createRoom()">部屋を作る（ホスト）</button>
-  <button onclick="joinRoom()">部屋に入る（ゲスト）</button>
-
-  <div id="game-area" style="display:none; margin-top: 20px;">
-    <button onclick="sendAction()">「攻撃！」を送る</button>
-  </div>
-
-  <div id="log">ログ：<br></div>
+  <div id="ui">左半分ドラッグ：移動 / 右半分ドラッグ：視点回転</div>
+  <div id="crosshair"></div>
 
   <script>
-    // 他の人のアプリとIDが被らないための接頭辞（好きな英数字に変えてOK）
-    const APP_PREFIX = "my-original-game-room-";
-    let peer = null;
-    let conn = null;
+    // --- 1. 迷路データ（1が壁、0が通路） ---
+    // ※ここを自動生成関数に差し替えれば毎回違う迷路になる
+    const mazeMap = [
+      [1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,1,0,0,0,1],
+      [1,0,1,0,1,0,1,0,1],
+      [1,0,1,0,0,0,1,0,1],
+      [1,0,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1]
+    ];
+    const CELL_SIZE = 4; // 1マスの広さ
 
-    function addLog(text) {
-      document.getElementById("log").innerHTML += text + "<br>";
-    }
+    // --- 2. Three.js 基本セットアップ ---
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x000000, 1, 25); // 遠くを暗くして迷路感を出す
 
-    // 1. 部屋を作る（ホスト側の処理）
-    function createRoom() {
-      const word = document.getElementById("room-word").value.trim();
-      if (!word) return alert("合言葉を入れてください");
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
 
-      const roomId = APP_PREFIX + word;
-      peer = new Peer(roomId); // 指定した合言葉でIDを作成
+    // ライト（プレイヤーの周囲を照らすライト）
+    const light = new THREE.PointLight(0xffffff, 1.5, 20);
+    scene.add(light);
 
-      peer.on("open", () => {
-        addLog(`部屋「${word}」を作成しました。友達を待っています...`);
-      });
+    // --- 3. 迷路の3Dブロックを生成 ---
+    const wallGeo = new THREE.BoxGeometry(CELL_SIZE, CELL_SIZE, CELL_SIZE);
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x3366cc, roughness: 0.7 });
 
-      // 友達が接続してきたときの処理
-      peer.on("connection", (connection) => {
-        conn = connection;
-        setupConnection();
-      });
-
-      peer.on("error", (err) => {
-        if (err.type === "unavailable-id") {
-          addLog("エラー：その合言葉はすでに使われています。別の言葉にしてください。");
-        } else {
-          addLog("エラー：" + err.type);
+    for (let z = 0; z < mazeMap.length; z++) {
+      for (let x = 0; x < mazeMap[z].length; x++) {
+        if (mazeMap[z][x] === 1) {
+          const wall = new THREE.Mesh(wallGeo, wallMat);
+          wall.position.set(x * CELL_SIZE, CELL_SIZE / 2, z * CELL_SIZE);
+          scene.add(wall);
         }
-      });
-    }
-
-    // 2. 部屋に入る（ゲスト側の処理）
-    function joinRoom() {
-      const word = document.getElementById("room-word").value.trim();
-      if (!word) return alert("合言葉を入れてください");
-
-      const targetId = APP_PREFIX + word;
-      peer = new Peer(); // ゲスト側は自分のIDは自動生成（空欄）でOK
-
-      peer.on("open", () => {
-        addLog(`部屋「${word}」を探しています...`);
-        conn = peer.connect(targetId); // ホストのIDに接続
-        setupConnection();
-      });
-
-      peer.on("error", (err) => {
-        addLog("接続エラー（部屋が見つからないか、合言葉が違います）");
-      });
-    }
-
-    // 3. 接続が確立した後の共通処理
-    function setupConnection() {
-      conn.on("open", () => {
-        addLog("★ マッチング成功！通信開始！");
-        document.getElementById("game-area").style.display = "block";
-      });
-
-      // 相手からデータを受け取ったときの処理
-      conn.on("data", (data) => {
-        addLog(`相手からの受信: ${JSON.stringify(data)}`);
-        
-        // ここで受け取ったデータに応じてゲーム画面を動かす
-        if (data.type === "attack") {
-          addLog("→ ダメージを受けた！");
-        }
-      });
-
-      conn.on("close", () => {
-        addLog("相手との通信が切断されました。");
-      });
-    }
-
-    // 4. 相手にデータを送る処理
-    function sendAction() {
-      if (conn && conn.open) {
-        const payload = { type: "attack", power: 10 };
-        conn.send(payload);
-        addLog("自分：攻撃データを送信しました");
       }
     }
+
+    // 床の生成
+    const floorGeo = new THREE.PlaneGeometry(100, 100);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    // --- 4. プレイヤー状態と壁の当たり判定 ---
+    const player = { x: 1 * CELL_SIZE, z: 1 * CELL_SIZE, yaw: 0 };
+
+    function isWall(nx, nz) {
+      const margin = 0.6; // 壁にめり込まないための余白
+      const checkPoints = [
+        [nx + margin, nz + margin], [nx - margin, nz + margin],
+        [nx + margin, nz - margin], [nx - margin, nz - margin]
+      ];
+      for (let [px, pz] of checkPoints) {
+        const gridX = Math.round(px / CELL_SIZE);
+        const gridZ = Math.round(pz / CELL_SIZE);
+        if (mazeMap[gridZ] && mazeMap[gridZ][gridX] === 1) return true;
+      }
+      return false;
+    }
+
+    // --- 5. スマホのマルチタッチ操作（左：移動、右：視点） ---
+    let moveTouchId = null, moveStart = { x: 0, y: 0 }, moveVec = { x: 0, z: 0 };
+    let lookTouchId = null, lastLookX = 0;
+
+    window.addEventListener("touchstart", (e) => {
+      for (let t of e.changedTouches) {
+        if (t.clientX < window.innerWidth / 2 && moveTouchId === null) {
+          moveTouchId = t.identifier;
+          moveStart = { x: t.clientX, y: t.clientY };
+        } else if (t.clientX >= window.innerWidth / 2 && lookTouchId === null) {
+          lookTouchId = t.identifier;
+          lastLookX = t.clientX;
+        }
+      }
+    });
+
+    window.addEventListener("touchmove", (e) => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === moveTouchId) {
+          const dx = t.clientX - moveStart.x;
+          const dy = t.clientY - moveStart.y;
+          const dist = Math.min(Math.hypot(dx, dy), 50) / 50;
+          const angle = Math.atan2(dy, dx);
+          moveVec.x = Math.cos(angle) * dist;
+          moveVec.z = Math.sin(angle) * dist;
+        } else if (t.identifier === lookTouchId) {
+          const deltaX = t.clientX - lastLookX;
+          player.yaw -= deltaX * 0.007; // 視点の回転速度
+          lastLookX = t.clientX;
+        }
+      }
+    });
+
+    window.addEventListener("touchend", (e) => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === moveTouchId) { moveTouchId = null; moveVec = { x: 0, z: 0 }; }
+        if (t.identifier === lookTouchId) { lookTouchId = null; }
+      }
+    });
+
+    // --- 6. メインループ ---
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // 向いている方向に合わせて前後左右の移動量を計算
+      const speed = 0.1;
+      const forwardX = -Math.sin(player.yaw);
+      const forwardZ = -Math.cos(player.yaw);
+      const rightX = Math.cos(player.yaw);
+      const rightZ = -Math.sin(player.yaw);
+
+      const vx = (forwardX * -moveVec.z + rightX * moveVec.x) * speed;
+      const vz = (forwardZ * -moveVec.z + rightZ * moveVec.x) * speed;
+
+      // X軸とZ軸を別々に判定すると、壁に沿って滑らかに移動できる
+      if (!isWall(player.x + vx, player.z)) player.x += vx;
+      if (!isWall(player.x, player.z + vz)) player.z += vz;
+
+      // カメラとライトの位置を更新
+      camera.position.set(player.x, 1.8, player.z);
+      camera.rotation.y = player.yaw;
+      light.position.copy(camera.position);
+
+      renderer.render(scene, camera);
+    }
+    animate();
   </script>
 </body>
 </html>
