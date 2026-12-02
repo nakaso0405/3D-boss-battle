@@ -2,75 +2,109 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>3D迷路バトル（ベース版）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>3D迷路バトル（横画面版）</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
-    body { margin: 0; overflow: hidden; background: #000; touch-action: none; user-select: none; }
-    #ui { position: absolute; top: 12px; left: 12px; color: #0f8; font-family: monospace; font-size: 14px; pointer-events: none; text-shadow: 1px 1px 2px #000; }
+    body { margin: 0; overflow: hidden; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
+    
+    /* 縦画面のときに表示する案内画面 */
+    #rotate-warning {
+      display: none;
+      position: fixed; inset: 0; z-index: 9999;
+      background: #050814; color: #0f8;
+      flex-direction: column; align-items: center; justify-content: center;
+      font-family: sans-serif; text-align: center; padding: 20px;
+    }
+    .phone-icon {
+      width: 40px; height: 70px; border: 3px solid #0f8; border-radius: 6px;
+      margin-bottom: 20px;
+      animation: rotatePhone 2s infinite ease-in-out;
+    }
+    @keyframes rotatePhone {
+      0%, 20% { transform: rotate(0deg); }
+      50%, 80% { transform: rotate(-90deg); }
+      100% { transform: rotate(0deg); }
+    }
+    /* スマホが縦向き（portrait）のときだけ警告を表示 */
+    @media screen and (orientation: portrait) {
+      #rotate-warning { display: flex; }
+    }
+
+    /* 横画面用のゲームUI */
+    #ui {
+      position: absolute; top: 10px; left: 16px;
+      color: #0f8; font-family: monospace; font-size: 13px;
+      pointer-events: none; text-shadow: 1px 1px 2px #000;
+    }
     #crosshair {
       position: absolute; top: 50%; left: 50%; width: 18px; height: 18px;
       margin: -9px 0 0 -9px; border: 2px solid rgba(0, 255, 136, 0.8); border-radius: 50%;
       pointer-events: none;
     }
+    /* 右手親指で押しやすい位置に配置 */
     #fire-btn {
-      position: absolute; bottom: 30px; right: 30px; width: 75px; height: 75px;
+      position: absolute; bottom: 24px; right: 32px; width: 82px; height: 82px;
       border-radius: 50%; background: rgba(255, 60, 60, 0.45); border: 2px solid rgba(255, 100, 100, 0.9);
-      color: white; font-weight: bold; font-family: sans-serif; font-size: 14px;
+      color: white; font-weight: bold; font-family: sans-serif; font-size: 15px;
       display: flex; align-items: center; justify-content: center;
     }
-    #fire-btn:active { background: rgba(255, 60, 60, 0.8); transform: scale(0.95); }
+    #fire-btn:active { background: rgba(255, 60, 60, 0.85); transform: scale(0.94); }
   </style>
 </head>
 <body>
-  <div id="ui">左ドラッグ:移動 / 右ドラッグ:視点</div>
+
+  <!-- 縦持ち時の案内画面 -->
+  <div id="rotate-warning">
+    <div class="phone-icon"></div>
+    <div style="font-size: 18px; font-weight: bold; margin-bottom: 8px;">スマホを横向きにしてください</div>
+    <div style="font-size: 13px; color: #8fa;">画面の回転ロックを解除して横に傾けるとスタートします</div>
+  </div>
+
+  <!-- ゲーム画面UI -->
+  <div id="ui">左半分ドラッグ: 移動 / 右半分ドラッグ: 視点</div>
   <div id="crosshair"></div>
   <div id="fire-btn">FIRE</div>
 
   <script>
-    // --- 1. 迷路の自動生成（穴掘り法・必ず奇数サイズにする） ---
+    // --- 1. 迷路の自動生成（穴掘り法） ---
     const MAZE_SIZE = 11; 
     const CELL_SIZE = 4;
 
     function generateMaze(size) {
-      // すべて壁(1)で初期化
       const map = Array.from({ length: size }, () => Array(size).fill(1));
-
       function carve(x, z) {
         map[z][x] = 0;
-        // 上下左右の2マス先をランダムな順で調べる
         const dirs = [[0, -2], [0, 2], [-2, 0], [2, 0]].sort(() => Math.random() - 0.5);
         for (let [dx, dz] of dirs) {
           const nx = x + dx;
           const nz = z + dz;
           if (nx > 0 && nx < size - 1 && nz > 0 && nz < size - 1 && map[nz][nx] === 1) {
-            map[z + dz / 2][x + dx / 2] = 0; // 間の壁を壊す
+            map[z + dz / 2][x + dx / 2] = 0;
             carve(nx, nz);
           }
         }
       }
-      carve(1, 1); // (1,1)から掘り始める
+      carve(1, 1);
       return map;
     }
 
     const mazeMap = generateMaze(MAZE_SIZE);
 
-    // --- 2. Three.js シーン構築 ---
+    // --- 2. Three.js シーン構築（横画面向け視野角70） ---
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0x050814, 1, 24);
     scene.background = new THREE.Color(0x050814);
 
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 100);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     document.body.appendChild(renderer.domElement);
 
-    // プレイヤー周囲を照らすライト ＋ 全体のうっすらした環境光
     const light = new THREE.PointLight(0xffffff, 1.4, 22);
     scene.add(light);
     scene.add(new THREE.AmbientLight(0x334466, 0.6));
 
-    // 壁・床・天井の生成
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, CELL_SIZE, CELL_SIZE);
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a5298, roughness: 0.6 });
 
@@ -113,7 +147,6 @@
 
     function shoot() {
       const mesh = new THREE.Mesh(bulletGeo, bulletMat);
-      // 少し前方の目の高さから発射
       const dirX = -Math.sin(player.yaw);
       const dirZ = -Math.cos(player.yaw);
       mesh.position.set(player.x + dirX * 0.8, 1.6, player.z + dirZ * 0.8);
@@ -123,15 +156,21 @@
     }
 
     document.getElementById("fire-btn").addEventListener("touchstart", (e) => {
-      e.stopPropagation(); // 視点回転のタッチと干渉しないようにする
+      e.preventDefault();
+      e.stopPropagation();
       shoot();
-    });
+    }, { passive: false });
 
-    // --- 5. マルチタッチ操作 ---
+    // --- 5. マルチタッチ操作（縦画面時は誤操作防止で無効化） ---
     let moveId = null, moveStart = { x: 0, y: 0 }, moveVec = { x: 0, z: 0 };
     let lookId = null, lastLookX = 0;
 
+    function isPortrait() {
+      return window.innerHeight > window.innerWidth;
+    }
+
     window.addEventListener("touchstart", (e) => {
+      if (isPortrait()) return;
       for (let t of e.changedTouches) {
         if (t.clientX < window.innerWidth / 2 && moveId === null) {
           moveId = t.identifier;
@@ -141,23 +180,26 @@
           lastLookX = t.clientX;
         }
       }
-    });
+    }, { passive: false });
 
     window.addEventListener("touchmove", (e) => {
+      if (isPortrait()) return;
+      e.preventDefault(); // ブラウザのスクロールや引っ張り更新を完全に防止
       for (let t of e.changedTouches) {
         if (t.identifier === moveId) {
           const dx = t.clientX - moveStart.x;
           const dy = t.clientY - moveStart.y;
-          const dist = Math.min(Math.hypot(dx, dy), 50) / 50;
+          const dist = Math.min(Math.hypot(dx, dy), 55) / 55;
           const angle = Math.atan2(dy, dx);
           moveVec.x = Math.cos(angle) * dist;
           moveVec.z = Math.sin(angle) * dist;
         } else if (t.identifier === lookId) {
-          player.yaw -= (t.clientX - lastLookX) * 0.007;
+          // 横画面は横幅が広いため感度を少しマイルドに調整
+          player.yaw -= (t.clientX - lastLookX) * 0.0055;
           lastLookX = t.clientX;
         }
       }
-    });
+    }, { passive: false });
 
     window.addEventListener("touchend", (e) => {
       for (let t of e.changedTouches) {
@@ -166,44 +208,49 @@
       }
     });
 
-    // 画面リサイズ対応
-    window.addEventListener("resize", () => {
+    // 縦⇔横の回転時にもカメラ比率と描画サイズを即座に再計算
+    function handleResize() {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+      // 回転時にタッチ状態をリセット
+      moveId = null; moveVec = { x: 0, z: 0 };
+      lookId = null;
+    }
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("orientationchange", () => setTimeout(handleResize, 100));
 
     // --- 6. メインループ ---
     function animate() {
       requestAnimationFrame(animate);
 
-      // 移動処理
-      const speed = 0.11;
-      const forwardX = -Math.sin(player.yaw);
-      const forwardZ = -Math.cos(player.yaw);
-      const rightX = Math.cos(player.yaw);
-      const rightZ = -Math.sin(player.yaw);
+      if (!isPortrait()) {
+        const speed = 0.11;
+        const forwardX = -Math.sin(player.yaw);
+        const forwardZ = -Math.cos(player.yaw);
+        const rightX = Math.cos(player.yaw);
+        const rightZ = -Math.sin(player.yaw);
 
-      const vx = (forwardX * -moveVec.z + rightX * moveVec.x) * speed;
-      const vz = (forwardZ * -moveVec.z + rightZ * moveVec.x) * speed;
+        const vx = (forwardX * -moveVec.z + rightX * moveVec.x) * speed;
+        const vz = (forwardZ * -moveVec.z + rightZ * moveVec.x) * speed;
 
-      if (!isWall(player.x + vx, player.z)) player.x += vx;
-      if (!isWall(player.x, player.z + vz)) player.z += vz;
+        if (!isWall(player.x + vx, player.z)) player.x += vx;
+        if (!isWall(player.x, player.z + vz)) player.z += vz;
 
-      camera.position.set(player.x, 1.8, player.z);
-      camera.rotation.y = player.yaw;
-      light.position.copy(camera.position);
+        camera.position.set(player.x, 1.8, player.z);
+        camera.rotation.y = player.yaw;
+        light.position.copy(camera.position);
 
-      // 弾の更新と壁の当たり判定
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.mesh.position.x += b.vx;
-        b.mesh.position.z += b.vz;
-        b.life--;
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const b = bullets[i];
+          b.mesh.position.x += b.vx;
+          b.mesh.position.z += b.vz;
+          b.life--;
 
-        if (b.life <= 0 || isWall(b.mesh.position.x, b.mesh.position.z, 0.2)) {
-          scene.remove(b.mesh);
-          bullets.splice(i, 1);
+          if (b.life <= 0 || isWall(b.mesh.position.x, b.mesh.position.z, 0.2)) {
+            scene.remove(b.mesh);
+            bullets.splice(i, 1);
+          }
         }
       }
 
