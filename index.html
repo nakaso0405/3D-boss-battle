@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>3D弾幕ボスバトル（一人称視点）</title>
+  <title>3D弾幕ボスバトル（3Dアクション操作）</title>
   <style>
     * {
       box-sizing: border-box;
@@ -62,6 +62,44 @@
       font-size: 13px;
       font-weight: 600;
       opacity: 0.92;
+    }
+    .control-hint {
+      position: fixed;
+      bottom: 34px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: rgba(238, 243, 255, 0.55);
+      pointer-events: none;
+      z-index: 4;
+    }
+    /* 仮想スティック（触れている間だけ表示） */
+    #stickBase {
+      position: fixed;
+      width: 112px;
+      height: 112px;
+      margin-left: -56px;
+      margin-top: -56px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(114, 239, 221, 0.35);
+      display: none;
+      pointer-events: none;
+      z-index: 8;
+    }
+    #stickKnob {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      left: 50%;
+      top: 50%;
+      margin-left: -22px;
+      margin-top: -22px;
+      border-radius: 50%;
+      background: rgba(114, 239, 221, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.6);
     }
     #overlay {
       position: fixed;
@@ -140,7 +178,7 @@
 <body>
   <div id="ui">
     <div class="boss-bar-wrap">
-      <div class="boss-name">CORE SOVEREIGN // FPS MODE</div>
+      <div class="boss-name">CORE SOVEREIGN // 3D ACTION</div>
       <div class="bar-bg"><div id="bossHpBar"></div></div>
     </div>
     <div class="hud-bottom">
@@ -148,6 +186,13 @@
       <div id="phaseText">PHASE 1: SPIRAL WAVE</div>
     </div>
   </div>
+
+  <div class="control-hint">
+    <span>左画面：ドラッグで移動</span>
+    <span>右画面：ドラッグで視点回転</span>
+  </div>
+
+  <div id="stickBase"><div id="stickKnob"></div></div>
 
   <div id="overlay">
     <h2 id="resultTitle">VICTORY</h2>
@@ -185,7 +230,7 @@
       const portrait = isPortraitMode();
       rotateNotice.classList.toggle('show', portrait);
       if (portrait) {
-        isDragging = false;
+        clearInputs();
         lastTime = performance.now();
       }
     }
@@ -208,45 +253,48 @@
 
     // シーン・一人称カメラ・レンダラー
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x050711, 0.018);
+    scene.fog = new THREE.FogExp2(0x050711, 0.016);
 
-    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 140);
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 160);
+    camera.rotation.order = 'YXZ';
+
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.body.appendChild(renderer.domElement);
 
-    // ライティング＆奥行きが掴みやすい通路・グリッド床
+    // ライティング＆床グリッド
     scene.add(new THREE.AmbientLight(0x88a4ff, 1.25));
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
-    dirLight.position.set(5, 14, 8);
+    dirLight.position.set(6, 16, 10);
     scene.add(dirLight);
 
     const FLOOR_Y = -1.4;
-    const grid = new THREE.GridHelper(48, 32, 0x3b62ad, 0x162340);
-    grid.position.set(0, FLOOR_Y, -6);
+    const grid = new THREE.GridHelper(60, 40, 0x3b62ad, 0x162340);
+    grid.position.set(0, FLOOR_Y, -4);
     scene.add(grid);
 
-    // 左右のガイドレール（横位置とスピード感の基準）
-    const railMat = new THREE.MeshBasicMaterial({ color: 0x2c4c88, transparent: true, opacity: 0.55 });
-    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 46), railMat);
-    leftRail.position.set(-9.5, FLOOR_Y + 0.06, -6);
-    scene.add(leftRail);
+    // アリーナ境界の柱・枠（方向感覚をつかみやすくする）
+    const arenaMat = new THREE.MeshBasicMaterial({ color: 0x2a4980, transparent: true, opacity: 0.45 });
+    const arenaBox = new THREE.Mesh(new THREE.BoxGeometry(24, 0.08, 32), arenaMat);
+    arenaBox.position.set(0, FLOOR_Y + 0.01, -3);
+    scene.add(arenaBox);
 
-    const rightRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 46), railMat);
-    rightRail.position.set(9.5, FLOOR_Y + 0.06, -6);
-    scene.add(rightRail);
-
-    // ボス（正面奥に配置）
+    // ボス
     const boss = new THREE.Mesh(
       new THREE.OctahedronGeometry(2.3, 1),
       new THREE.MeshStandardMaterial({ color: 0xff477e, emissive: 0x660028, roughness: 0.35 })
     );
-    boss.position.set(0, 1.2, -15);
+    boss.position.set(0, 1.2, -14);
     scene.add(boss);
 
-    // 自機（一人称視点の機首・コア位置と床当たり判定マーカー）
-    const playerPos = { x: 0, y: 0.1, z: 8.5 };
+    // 自機（床の当たり判定リング＆正面照準マーカー）
+    const EYE_HEIGHT = 0.85;
+    const playerPos = new THREE.Vector3(0, FLOOR_Y + EYE_HEIGHT, 9.5);
+
+    let yaw = 0;   // 左右の向き（0が奥 -Z 方向）
+    let pitch = -0.04; // 上下の向き
+
     const playerCoreMarker = new THREE.Mesh(
       new THREE.RingGeometry(0.28, 0.46, 24),
       new THREE.MeshBasicMaterial({
@@ -257,17 +305,16 @@
       })
     );
     playerCoreMarker.rotation.x = -Math.PI / 2;
-    playerCoreMarker.position.set(playerPos.x, FLOOR_Y + 0.03, playerPos.z - 2.0);
     scene.add(playerCoreMarker);
 
-    // 一人称の正面レティクル（3D空間上の照準リング）
+    // 照準点（カメラ正面少し先の3Dマーカー）
     const reticle = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.4, 24),
+      new THREE.RingGeometry(0.14, 0.2, 20),
       new THREE.MeshBasicMaterial({
         color: 0x72efdd,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.55
+        opacity: 0.65
       })
     );
     scene.add(reticle);
@@ -281,8 +328,7 @@
 
     // 弾と床マーカー用ジオメトリ・マテリアル
     const enemyBulletGeo = new THREE.SphereGeometry(0.34, 12, 12);
-    const playerBulletGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 8);
-    playerBulletGeo.rotateX(Math.PI / 2);
+    const playerBulletGeo = new THREE.SphereGeometry(0.14, 8, 8);
     const playerBulletMat = new THREE.MeshBasicMaterial({ color: 0x72efdd });
 
     const shadowGeo = new THREE.CircleGeometry(0.32, 12);
@@ -303,6 +349,96 @@
       return shadowMaterials.get(colorHex);
     }
 
+    // デュアルタッチ管理（左：移動スティック、右：視点ドラッグ）
+    const stickBase = document.getElementById('stickBase');
+    const stickKnob = document.getElementById('stickKnob');
+    const STICK_MAX_RADIUS = 38;
+
+    let movePointerId = null;
+    let moveOrigin = { x: 0, y: 0 };
+    const moveVec = { x: 0, y: 0 }; // x: 左右(-1..1), y: 前後(-1..1, 前が+1)
+
+    let lookPointerId = null;
+    let lastLook = { x: 0, y: 0 };
+
+    // PCキーボード補助（WASD / 矢印キー）
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => keys.add(e.code));
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    function updateStickVisual(dx, dy) {
+      const len = Math.hypot(dx, dy);
+      const clampedLen = Math.min(len, STICK_MAX_RADIUS);
+      const angle = Math.atan2(dy, dx);
+      const kx = Math.cos(angle) * clampedLen;
+      const ky = Math.sin(angle) * clampedLen;
+
+      stickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+      moveVec.x = kx / STICK_MAX_RADIUS;
+      moveVec.y = -ky / STICK_MAX_RADIUS; // 上に押すと前進(+1)
+    }
+
+    function clearInputs() {
+      movePointerId = null;
+      lookPointerId = null;
+      moveVec.x = 0;
+      moveVec.y = 0;
+      stickBase.style.display = 'none';
+      stickKnob.style.transform = 'translate(0px, 0px)';
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      if (isPortraitMode() || gameOver) return;
+
+      // 画面左半分は移動スティック、右半分は視点回転
+      if (e.clientX < window.innerWidth * 0.5 && movePointerId === null) {
+        movePointerId = e.pointerId;
+        moveOrigin.x = e.clientX;
+        moveOrigin.y = e.clientY;
+        stickBase.style.left = `${e.clientX}px`;
+        stickBase.style.top = `${e.clientY}px`;
+        stickBase.style.display = 'block';
+        updateStickVisual(0, 0);
+      } else if (lookPointerId === null) {
+        lookPointerId = e.pointerId;
+        lastLook.x = e.clientX;
+        lastLook.y = e.clientY;
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (isPortraitMode() || gameOver) return;
+
+      if (e.pointerId === movePointerId) {
+        updateStickVisual(e.clientX - moveOrigin.x, e.clientY - moveOrigin.y);
+      } else if (e.pointerId === lookPointerId) {
+        const dx = e.clientX - lastLook.x;
+        const dy = e.clientY - lastLook.y;
+        lastLook.x = e.clientX;
+        lastLook.y = e.clientY;
+
+        const sensitivity = 0.0045;
+        yaw -= dx * sensitivity;
+        pitch = THREE.MathUtils.clamp(pitch - dy * sensitivity, -0.65, 0.55);
+      }
+    });
+
+    function releasePointer(e) {
+      if (e.pointerId === movePointerId) {
+        movePointerId = null;
+        moveVec.x = 0;
+        moveVec.y = 0;
+        stickBase.style.display = 'none';
+        stickKnob.style.transform = 'translate(0px, 0px)';
+      }
+      if (e.pointerId === lookPointerId) {
+        lookPointerId = null;
+      }
+    }
+
+    window.addEventListener('pointerup', releasePointer);
+    window.addEventListener('pointercancel', releasePointer);
+
     // ゲーム状態
     const maxBossHp = 260;
     let bossHp = maxBossHp;
@@ -314,63 +450,15 @@
     let patternTimer = 0;
     let shotTimer = 0;
 
-    // 相対ドラッグ操作（横持ちで左右・上下の回避を直感的に）
-    const BOUNDS = {
-      minX: -8.6,
-      maxX: 8.6,
-      minY: -0.7,
-      maxY: 2.6
-    };
-    const MOVE_SCALE_X = 15.0;
-    const MOVE_SCALE_Y = 5.2;
-
-    let isDragging = false;
-    const lastPointer = { x: 0, y: 0 };
-
-    window.addEventListener('pointerdown', (e) => {
-      if (isPortraitMode() || gameOver) return;
-      isDragging = true;
-      lastPointer.x = e.clientX;
-      lastPointer.y = e.clientY;
-    });
-
-    window.addEventListener('pointermove', (e) => {
-      if (!isDragging || isPortraitMode() || gameOver) return;
-      const dx = (e.clientX - lastPointer.x) / window.innerWidth;
-      const dy = (e.clientY - lastPointer.y) / window.innerHeight;
-      lastPointer.x = e.clientX;
-      lastPointer.y = e.clientY;
-
-      playerPos.x = THREE.MathUtils.clamp(
-        playerPos.x + dx * MOVE_SCALE_X,
-        BOUNDS.minX,
-        BOUNDS.maxX
-      );
-      // 画面下へドラッグすると自機は下がり、上へドラッグすると上がる
-      playerPos.y = THREE.MathUtils.clamp(
-        playerPos.y - dy * MOVE_SCALE_Y,
-        BOUNDS.minY,
-        BOUNDS.maxY
-      );
-    });
-
-    window.addEventListener('pointerup', () => {
-      isDragging = false;
-    });
-    window.addEventListener('pointercancel', () => {
-      isDragging = false;
-    });
-
     const enemyBullets = [];
     const playerBullets = [];
 
-    // 一人称視点向けに「奥（Z=-14）から手前（Z=+11）へ」飛ぶ弾幕を生成
     function spawnEnemyBullet(vx, vy, vz, colorHex = 0xffbe0b) {
       const bullet = new THREE.Mesh(
         enemyBulletGeo,
         new THREE.MeshBasicMaterial({ color: colorHex })
       );
-      bullet.position.set(boss.position.x, boss.position.y * 0.4, boss.position.z + 1.2);
+      bullet.position.set(boss.position.x, 0.3, boss.position.z + 1.2);
 
       const shadow = new THREE.Mesh(shadowGeo, getShadowMaterial(colorHex));
       shadow.rotation.x = -Math.PI / 2;
@@ -391,9 +479,17 @@
       enemyBullets.splice(index, 1);
     }
 
+    // カメラが向いている方向へ自機弾を発射
+    const aimDir = new THREE.Vector3();
     function spawnPlayerBullet() {
+      camera.getWorldDirection(aimDir);
       const pb = new THREE.Mesh(playerBulletGeo, playerBulletMat);
-      pb.position.set(playerPos.x, playerPos.y - 0.25, playerPos.z - 1.4);
+      pb.position.copy(camera.position).addScaledVector(aimDir, 1.0);
+      pb.userData = {
+        vx: aimDir.x * 42,
+        vy: aimDir.y * 42,
+        vz: aimDir.z * 42
+      };
       scene.add(pb);
       playerBullets.push(pb);
     }
@@ -405,28 +501,28 @@
         phase === 1 ? 'PHASE 1: SPIRAL WAVE' : 'PHASE 2: AIMED FAN';
 
       if (phase === 1) {
-        if (patternTimer >= 0.14) {
+        if (patternTimer >= 0.15) {
           patternTimer = 0;
-          spiralAngle += 0.38;
+          spiralAngle += 0.36;
           for (let i = 0; i < 4; i++) {
             const a = spiralAngle + (Math.PI / 2) * i;
-            spawnEnemyBullet(Math.cos(a) * 5.2, Math.sin(a) * 2.4, 12.5, 0xffbe0b);
+            spawnEnemyBullet(Math.cos(a) * 5.8, Math.sin(a) * 1.4, 11.5, 0xffbe0b);
           }
         }
       } else {
-        if (patternTimer >= 0.52) {
+        if (patternTimer >= 0.55) {
           patternTimer = 0;
           const dx = playerPos.x - boss.position.x;
-          const dy = playerPos.y - boss.position.y * 0.4;
+          const dy = (playerPos.y - 0.35) - 0.3;
           const dz = playerPos.z - (boss.position.z + 1.2);
           const dist = Math.hypot(dx, dy, dz) || 1;
-          const speed = 15.0;
+          const speed = 13.5;
           const baseVx = (dx / dist) * speed;
           const baseVy = (dy / dist) * speed;
           const baseVz = (dz / dist) * speed;
 
           for (let k = -2; k <= 2; k++) {
-            spawnEnemyBullet(baseVx + k * 2.4, baseVy, baseVz, 0xff595e);
+            spawnEnemyBullet(baseVx + k * 2.5, baseVy, baseVz, 0xff595e);
           }
         }
       }
@@ -434,7 +530,7 @@
 
     function endGame(win) {
       gameOver = true;
-      isDragging = false;
+      clearInputs();
       document.getElementById('resultTitle').textContent = win ? 'BOSS DEFEATED!' : 'GAME OVER';
       document.getElementById('overlay').classList.add('show');
     }
@@ -448,11 +544,11 @@
       spiralAngle = 0;
       patternTimer = 0;
       shotTimer = 0;
-      isDragging = false;
+      clearInputs();
 
-      playerPos.x = 0;
-      playerPos.y = 0.1;
-      playerPos.z = 8.5;
+      playerPos.set(0, FLOOR_Y + EYE_HEIGHT, 9.5);
+      yaw = 0;
+      pitch = -0.04;
 
       while (enemyBullets.length > 0) removeEnemyBullet(0);
       for (const pb of playerBullets) scene.remove(pb);
@@ -481,6 +577,10 @@
 
     syncOrientationGuide();
 
+    const forwardVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+    const moveDelta = new THREE.Vector3();
+
     let lastTime = performance.now();
     function animate(now) {
       requestAnimationFrame(animate);
@@ -500,23 +600,51 @@
         // ボス移動と回転
         boss.rotation.y += dt * 1.4;
         boss.rotation.x += dt * 0.7;
-        boss.position.x = Math.sin(elapsed * 1.0) * 6.5;
+        boss.position.x = Math.sin(elapsed * 0.9) * 7.0;
 
-        // 一人称カメラ位置＆横移動に合わせたわずかな傾き（ロール）
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerPos.x, 1 - Math.exp(-16 * dt));
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, playerPos.y + 0.75, 1 - Math.exp(-16 * dt));
-        camera.position.z = playerPos.z;
-        camera.lookAt(camera.position.x * 0.55, camera.position.y * 0.45 + 0.4, -15);
-        camera.rotation.z = -camera.position.x * 0.025;
+        // キーボードでの視点回転サポート（左右矢印キー）
+        if (keys.has('ArrowLeft')) yaw += 1.8 * dt;
+        if (keys.has('ArrowRight')) yaw -= 1.8 * dt;
 
-        // 床マーカーと正面レティクル同期
-        playerCoreMarker.position.set(camera.position.x, FLOOR_Y + 0.03, camera.position.z - 2.2);
-        reticle.position.set(camera.position.x * 0.7, camera.position.y * 0.6 + 0.5, 1.5);
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
 
+        // 現在の視点（yaw）を基準とした前後・左右移動ベクトル
+        forwardVec.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+        rightVec.set(Math.cos(yaw), 0, -Math.sin(yaw));
+
+        let inputX = moveVec.x;
+        let inputY = moveVec.y;
+        if (keys.has('KeyA')) inputX -= 1;
+        if (keys.has('KeyD')) inputX += 1;
+        if (keys.has('KeyW') || keys.has('ArrowUp')) inputY += 1;
+        if (keys.has('KeyS') || keys.has('ArrowDown')) inputY -= 1;
+
+        const mag = Math.hypot(inputX, inputY);
+        if (mag > 1) {
+          inputX /= mag;
+          inputY /= mag;
+        }
+
+        const moveSpeed = 9.5;
+        moveDelta.set(0, 0, 0);
+        moveDelta.addScaledVector(forwardVec, inputY * moveSpeed * dt);
+        moveDelta.addScaledVector(rightVec, inputX * moveSpeed * dt);
+
+        playerPos.x = THREE.MathUtils.clamp(playerPos.x + moveDelta.x, -11.0, 11.0);
+        playerPos.z = THREE.MathUtils.clamp(playerPos.z + moveDelta.z, -10.0, 13.0);
+
+        camera.position.copy(playerPos);
         if (invulnTimer > 0) {
           invulnTimer -= dt;
-          camera.position.y += Math.sin(invulnTimer * 55) * 0.04;
+          camera.position.y += Math.sin(invulnTimer * 55) * 0.05;
         }
+
+        // 足元の当たり判定リングと照準レティクル更新
+        playerCoreMarker.position.set(playerPos.x, FLOOR_Y + 0.03, playerPos.z);
+        camera.getWorldDirection(aimDir);
+        reticle.position.copy(camera.position).addScaledVector(aimDir, 8.0);
+        reticle.quaternion.copy(camera.quaternion);
 
         // 自動射撃
         shotTimer += dt;
@@ -531,7 +659,9 @@
         // 自機弾移動＆ボスヒット判定
         for (let i = playerBullets.length - 1; i >= 0; i--) {
           const pb = playerBullets[i];
-          pb.position.z -= 38 * dt;
+          pb.position.x += pb.userData.vx * dt;
+          pb.position.y += pb.userData.vy * dt;
+          pb.position.z += pb.userData.vz * dt;
 
           const distToBoss = Math.hypot(
             pb.position.x - boss.position.x,
@@ -550,13 +680,13 @@
             continue;
           }
 
-          if (pb.position.z < -25) {
+          if (pb.position.distanceTo(camera.position) > 65) {
             scene.remove(pb);
             playerBullets.splice(i, 1);
           }
         }
 
-        // 敵弾移動（手前方向へ迫る）・床マーカー同期＆自機ヒット判定
+        // 敵弾移動・床マーカー同期＆自機ヒット判定
         const hitThreshold = HITBOX.playerRadius + HITBOX.enemyBulletRadius;
         for (let i = enemyBullets.length - 1; i >= 0; i--) {
           const eb = enemyBullets[i];
@@ -568,9 +698,9 @@
             eb.userData.shadow.position.set(eb.position.x, FLOOR_Y + 0.02, eb.position.z);
           }
 
-          const dx = eb.position.x - camera.position.x;
-          const dy = eb.position.y - (camera.position.y - 0.35);
-          const dz = eb.position.z - camera.position.z;
+          const dx = eb.position.x - playerPos.x;
+          const dy = eb.position.y - (playerPos.y - 0.35);
+          const dz = eb.position.z - playerPos.z;
 
           if (invulnTimer <= 0 && Math.hypot(dx, dy, dz) < hitThreshold) {
             playerHp -= 1;
@@ -585,10 +715,10 @@
           }
 
           if (
-            eb.position.z > camera.position.z + 4 ||
-            Math.abs(eb.position.x) > 20 ||
+            eb.position.z > 18 ||
+            Math.abs(eb.position.x) > 22 ||
             eb.position.y < FLOOR_Y - 1 ||
-            eb.position.y > 12
+            eb.position.y > 14
           ) {
             removeEnemyBullet(i);
           }
