@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>3D弾幕ボスバトル（横持ち完全版）</title>
+  <title>3D弾幕ボスバトル（一人称視点）</title>
   <style>
     * {
       box-sizing: border-box;
@@ -14,7 +14,7 @@
       user-select: none;
     }
     body {
-      background: #060812;
+      background: #050711;
       color: #eef3ff;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       overflow: hidden;
@@ -66,7 +66,7 @@
     #overlay {
       position: fixed;
       inset: 0;
-      background: rgba(6, 8, 18, 0.82);
+      background: rgba(5, 7, 17, 0.84);
       display: none;
       flex-direction: column;
       align-items: center;
@@ -89,13 +89,13 @@
       border: none;
       border-radius: 8px;
       background: #4ea8de;
-      color: #060812;
+      color: #050711;
       cursor: pointer;
     }
     #rotateNotice {
       position: fixed;
       inset: 0;
-      background: rgba(6, 8, 18, 0.95);
+      background: rgba(5, 7, 17, 0.95);
       color: #eef3ff;
       display: none;
       flex-direction: column;
@@ -140,12 +140,12 @@
 <body>
   <div id="ui">
     <div class="boss-bar-wrap">
-      <div class="boss-name">CORE SOVEREIGN</div>
+      <div class="boss-name">CORE SOVEREIGN // FPS MODE</div>
       <div class="bar-bg"><div id="bossHpBar"></div></div>
     </div>
     <div class="hud-bottom">
       <div id="playerHpText">HP: 5</div>
-      <div id="phaseText">PHASE 1: SPIRAL &amp; RING</div>
+      <div id="phaseText">PHASE 1: SPIRAL WAVE</div>
     </div>
   </div>
 
@@ -206,73 +206,86 @@
 
     tryLockBtn.addEventListener('click', requestLandscapeLock);
 
-    // シーン・横持ち向けカメラ・レンダラー
+    // シーン・一人称カメラ・レンダラー
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x060812, 0.02);
+    scene.fog = new THREE.FogExp2(0x050711, 0.018);
 
-    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 120);
-    camera.position.set(0, 11.5, 18.5);
-    camera.lookAt(0, 1.0, -2.5);
-
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 140);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.body.appendChild(renderer.domElement);
 
-    // ライティング＆床グリッド
-    scene.add(new THREE.AmbientLight(0x88a4ff, 1.15));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
-    dirLight.position.set(6, 14, 10);
+    // ライティング＆奥行きが掴みやすい通路・グリッド床
+    scene.add(new THREE.AmbientLight(0x88a4ff, 1.25));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    dirLight.position.set(5, 14, 8);
     scene.add(dirLight);
 
-    const FLOOR_Y = -1.2;
-    const grid = new THREE.GridHelper(28, 28, 0x385898, 0x182544);
-    grid.position.y = FLOOR_Y;
+    const FLOOR_Y = -1.4;
+    const grid = new THREE.GridHelper(48, 32, 0x3b62ad, 0x162340);
+    grid.position.set(0, FLOOR_Y, -6);
     scene.add(grid);
 
-    // ボス
+    // 左右のガイドレール（横位置とスピード感の基準）
+    const railMat = new THREE.MeshBasicMaterial({ color: 0x2c4c88, transparent: true, opacity: 0.55 });
+    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 46), railMat);
+    leftRail.position.set(-9.5, FLOOR_Y + 0.06, -6);
+    scene.add(leftRail);
+
+    const rightRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 46), railMat);
+    rightRail.position.set(9.5, FLOOR_Y + 0.06, -6);
+    scene.add(rightRail);
+
+    // ボス（正面奥に配置）
     const boss = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.7, 1),
-      new THREE.MeshStandardMaterial({ color: 0xff477e, emissive: 0x550022 })
+      new THREE.OctahedronGeometry(2.3, 1),
+      new THREE.MeshStandardMaterial({ color: 0xff477e, emissive: 0x660028, roughness: 0.35 })
     );
-    boss.position.set(0, 1.4, -6.5);
+    boss.position.set(0, 1.2, -15);
     scene.add(boss);
 
-    // 自機＆足元の当たり判定リング
-    const player = new THREE.Mesh(
-      new THREE.ConeGeometry(0.55, 1.3, 6),
-      new THREE.MeshStandardMaterial({ color: 0x56cfe1, emissive: 0x114455 })
-    );
-    player.rotation.x = -Math.PI / 2;
-    player.position.set(0, 0.1, 5.5);
-    scene.add(player);
-
-    const playerRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.26, 0.45, 24),
+    // 自機（一人称視点の機首・コア位置と床当たり判定マーカー）
+    const playerPos = { x: 0, y: 0.1, z: 8.5 };
+    const playerCoreMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.28, 0.46, 24),
       new THREE.MeshBasicMaterial({
         color: 0x72efdd,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.88
+        opacity: 0.9
       })
     );
-    playerRing.rotation.x = -Math.PI / 2;
-    playerRing.position.set(0, FLOOR_Y + 0.03, 5.5);
-    scene.add(playerRing);
+    playerCoreMarker.rotation.x = -Math.PI / 2;
+    playerCoreMarker.position.set(playerPos.x, FLOOR_Y + 0.03, playerPos.z - 2.0);
+    scene.add(playerCoreMarker);
 
-    // 当たり判定設定（見た目より少し小さめで調整）
+    // 一人称の正面レティクル（3D空間上の照準リング）
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.4, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x72efdd,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55
+      })
+    );
+    scene.add(reticle);
+
+    // 当たり判定設定（見た目より少し小さめ）
     const HITBOX = {
-      playerRadius: 0.45,
-      enemyBulletRadius: 0.21,
-      bossRadius: 2.05
+      playerRadius: 0.55,
+      enemyBulletRadius: 0.25,
+      bossRadius: 2.7
     };
 
     // 弾と床マーカー用ジオメトリ・マテリアル
-    const enemyBulletGeo = new THREE.SphereGeometry(0.28, 10, 10);
-    const playerBulletGeo = new THREE.BoxGeometry(0.16, 0.16, 0.9);
+    const enemyBulletGeo = new THREE.SphereGeometry(0.34, 12, 12);
+    const playerBulletGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 8);
+    playerBulletGeo.rotateX(Math.PI / 2);
     const playerBulletMat = new THREE.MeshBasicMaterial({ color: 0x72efdd });
 
-    const shadowGeo = new THREE.CircleGeometry(0.25, 12);
+    const shadowGeo = new THREE.CircleGeometry(0.32, 12);
     const shadowMaterials = new Map();
 
     function getShadowMaterial(colorHex) {
@@ -282,7 +295,7 @@
           new THREE.MeshBasicMaterial({
             color: colorHex,
             transparent: true,
-            opacity: 0.3,
+            opacity: 0.34,
             depthWrite: false
           })
         );
@@ -291,7 +304,7 @@
     }
 
     // ゲーム状態
-    const maxBossHp = 250;
+    const maxBossHp = 260;
     let bossHp = maxBossHp;
     let playerHp = 5;
     let invulnTimer = 0;
@@ -301,17 +314,15 @@
     let patternTimer = 0;
     let shotTimer = 0;
 
-    // 相対ドラッグ操作と指先視界確保用のオフセット
-    const playerLogicalPos = { x: 0, z: 6.2 };
-    const VISUAL_OFFSET_Z = -0.7;
-    const MOVE_SCALE_X = 16.5;
-    const MOVE_SCALE_Z = 9.5;
+    // 相対ドラッグ操作（横持ちで左右・上下の回避を直感的に）
     const BOUNDS = {
-      minX: -10.2,
-      maxX: 10.2,
-      minZ: 2.2,
-      maxZ: 7.8
+      minX: -8.6,
+      maxX: 8.6,
+      minY: -0.7,
+      maxY: 2.6
     };
+    const MOVE_SCALE_X = 15.0;
+    const MOVE_SCALE_Y = 5.2;
 
     let isDragging = false;
     const lastPointer = { x: 0, y: 0 };
@@ -330,15 +341,16 @@
       lastPointer.x = e.clientX;
       lastPointer.y = e.clientY;
 
-      playerLogicalPos.x = THREE.MathUtils.clamp(
-        playerLogicalPos.x + dx * MOVE_SCALE_X,
+      playerPos.x = THREE.MathUtils.clamp(
+        playerPos.x + dx * MOVE_SCALE_X,
         BOUNDS.minX,
         BOUNDS.maxX
       );
-      playerLogicalPos.z = THREE.MathUtils.clamp(
-        playerLogicalPos.z + dy * MOVE_SCALE_Z,
-        BOUNDS.minZ,
-        BOUNDS.maxZ
+      // 画面下へドラッグすると自機は下がり、上へドラッグすると上がる
+      playerPos.y = THREE.MathUtils.clamp(
+        playerPos.y - dy * MOVE_SCALE_Y,
+        BOUNDS.minY,
+        BOUNDS.maxY
       );
     });
 
@@ -352,19 +364,20 @@
     const enemyBullets = [];
     const playerBullets = [];
 
-    function spawnEnemyBullet(vx, vz, colorHex = 0xffbe0b) {
+    // 一人称視点向けに「奥（Z=-14）から手前（Z=+11）へ」飛ぶ弾幕を生成
+    function spawnEnemyBullet(vx, vy, vz, colorHex = 0xffbe0b) {
       const bullet = new THREE.Mesh(
         enemyBulletGeo,
         new THREE.MeshBasicMaterial({ color: colorHex })
       );
-      bullet.position.set(boss.position.x, 0.15, boss.position.z);
+      bullet.position.set(boss.position.x, boss.position.y * 0.4, boss.position.z + 1.2);
 
       const shadow = new THREE.Mesh(shadowGeo, getShadowMaterial(colorHex));
       shadow.rotation.x = -Math.PI / 2;
       shadow.position.set(bullet.position.x, FLOOR_Y + 0.02, bullet.position.z);
       scene.add(shadow);
 
-      bullet.userData = { vx, vz, shadow };
+      bullet.userData = { vx, vy, vz, shadow };
       scene.add(bullet);
       enemyBullets.push(bullet);
     }
@@ -380,7 +393,7 @@
 
     function spawnPlayerBullet() {
       const pb = new THREE.Mesh(playerBulletGeo, playerBulletMat);
-      pb.position.set(player.position.x, 0.15, player.position.z - 0.7);
+      pb.position.set(playerPos.x, playerPos.y - 0.25, playerPos.z - 1.4);
       scene.add(pb);
       playerBullets.push(pb);
     }
@@ -389,26 +402,31 @@
       patternTimer += dt;
       const phase = bossHp > maxBossHp * 0.5 ? 1 : 2;
       document.getElementById('phaseText').textContent =
-        phase === 1 ? 'PHASE 1: SPIRAL & RING' : 'PHASE 2: AIMED BURST';
+        phase === 1 ? 'PHASE 1: SPIRAL WAVE' : 'PHASE 2: AIMED FAN';
 
       if (phase === 1) {
-        if (patternTimer >= 0.11) {
+        if (patternTimer >= 0.14) {
           patternTimer = 0;
-          spiralAngle += 0.34;
+          spiralAngle += 0.38;
           for (let i = 0; i < 4; i++) {
-            const angle = spiralAngle + (Math.PI / 2) * i;
-            spawnEnemyBullet(Math.cos(angle) * 6.5, Math.sin(angle) * 6.5, 0xffbe0b);
+            const a = spiralAngle + (Math.PI / 2) * i;
+            spawnEnemyBullet(Math.cos(a) * 5.2, Math.sin(a) * 2.4, 12.5, 0xffbe0b);
           }
         }
       } else {
-        if (patternTimer >= 0.45) {
+        if (patternTimer >= 0.52) {
           patternTimer = 0;
-          const dx = player.position.x - boss.position.x;
-          const dz = player.position.z - boss.position.z;
-          const baseAngle = Math.atan2(dz, dx);
+          const dx = playerPos.x - boss.position.x;
+          const dy = playerPos.y - boss.position.y * 0.4;
+          const dz = playerPos.z - (boss.position.z + 1.2);
+          const dist = Math.hypot(dx, dy, dz) || 1;
+          const speed = 15.0;
+          const baseVx = (dx / dist) * speed;
+          const baseVy = (dy / dist) * speed;
+          const baseVz = (dz / dist) * speed;
+
           for (let k = -2; k <= 2; k++) {
-            const angle = baseAngle + k * 0.16;
-            spawnEnemyBullet(Math.cos(angle) * 8.5, Math.sin(angle) * 8.5, 0xff595e);
+            spawnEnemyBullet(baseVx + k * 2.4, baseVy, baseVz, 0xff595e);
           }
         }
       }
@@ -432,10 +450,9 @@
       shotTimer = 0;
       isDragging = false;
 
-      playerLogicalPos.x = 0;
-      playerLogicalPos.z = 6.2;
-      player.position.set(0, 0.1, 6.2 + VISUAL_OFFSET_Z);
-      playerRing.position.set(0, FLOOR_Y + 0.03, 6.2 + VISUAL_OFFSET_Z);
+      playerPos.x = 0;
+      playerPos.y = 0.1;
+      playerPos.z = 8.5;
 
       while (enemyBullets.length > 0) removeEnemyBullet(0);
       for (const pb of playerBullets) scene.remove(pb);
@@ -443,7 +460,7 @@
 
       document.getElementById('bossHpBar').style.width = '100%';
       document.getElementById('playerHpText').textContent = 'HP: 5';
-      document.getElementById('phaseText').textContent = 'PHASE 1: SPIRAL & RING';
+      document.getElementById('phaseText').textContent = 'PHASE 1: SPIRAL WAVE';
       document.getElementById('overlay').classList.remove('show');
       lastTime = performance.now();
     }
@@ -483,30 +500,27 @@
         // ボス移動と回転
         boss.rotation.y += dt * 1.4;
         boss.rotation.x += dt * 0.7;
-        boss.position.x = Math.sin(elapsed * 1.1) * 5.2;
+        boss.position.x = Math.sin(elapsed * 1.0) * 6.5;
 
-        // 自機と床当たり判定リングの追従
-        const desiredZ = THREE.MathUtils.clamp(
-          playerLogicalPos.z + VISUAL_OFFSET_Z,
-          BOUNDS.minZ - 0.8,
-          BOUNDS.maxZ
-        );
-        const lerpFactor = 1 - Math.exp(-16 * dt);
-        player.position.x = THREE.MathUtils.lerp(player.position.x, playerLogicalPos.x, lerpFactor);
-        player.position.z = THREE.MathUtils.lerp(player.position.z, desiredZ, lerpFactor);
+        // 一人称カメラ位置＆横移動に合わせたわずかな傾き（ロール）
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerPos.x, 1 - Math.exp(-16 * dt));
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, playerPos.y + 0.75, 1 - Math.exp(-16 * dt));
+        camera.position.z = playerPos.z;
+        camera.lookAt(camera.position.x * 0.55, camera.position.y * 0.45 + 0.4, -15);
+        camera.rotation.z = -camera.position.x * 0.025;
 
-        playerRing.position.set(player.position.x, FLOOR_Y + 0.03, player.position.z);
+        // 床マーカーと正面レティクル同期
+        playerCoreMarker.position.set(camera.position.x, FLOOR_Y + 0.03, camera.position.z - 2.2);
+        reticle.position.set(camera.position.x * 0.7, camera.position.y * 0.6 + 0.5, 1.5);
 
         if (invulnTimer > 0) {
           invulnTimer -= dt;
-          player.visible = Math.floor(invulnTimer * 20) % 2 === 0;
-        } else {
-          player.visible = true;
+          camera.position.y += Math.sin(invulnTimer * 55) * 0.04;
         }
 
         // 自動射撃
         shotTimer += dt;
-        if (shotTimer >= 0.14) {
+        if (shotTimer >= 0.13) {
           shotTimer = 0;
           spawnPlayerBullet();
         }
@@ -517,10 +531,11 @@
         // 自機弾移動＆ボスヒット判定
         for (let i = playerBullets.length - 1; i >= 0; i--) {
           const pb = playerBullets[i];
-          pb.position.z -= 22 * dt;
+          pb.position.z -= 38 * dt;
 
           const distToBoss = Math.hypot(
             pb.position.x - boss.position.x,
+            pb.position.y - boss.position.y,
             pb.position.z - boss.position.z
           );
           if (distToBoss < HITBOX.bossRadius) {
@@ -535,26 +550,29 @@
             continue;
           }
 
-          if (pb.position.z < -22) {
+          if (pb.position.z < -25) {
             scene.remove(pb);
             playerBullets.splice(i, 1);
           }
         }
 
-        // 敵弾移動・床マーカー同期＆自機ヒット判定
+        // 敵弾移動（手前方向へ迫る）・床マーカー同期＆自機ヒット判定
         const hitThreshold = HITBOX.playerRadius + HITBOX.enemyBulletRadius;
         for (let i = enemyBullets.length - 1; i >= 0; i--) {
           const eb = enemyBullets[i];
           eb.position.x += eb.userData.vx * dt;
+          eb.position.y += eb.userData.vy * dt;
           eb.position.z += eb.userData.vz * dt;
 
           if (eb.userData.shadow) {
             eb.userData.shadow.position.set(eb.position.x, FLOOR_Y + 0.02, eb.position.z);
           }
 
-          const dx = eb.position.x - player.position.x;
-          const dz = eb.position.z - player.position.z;
-          if (invulnTimer <= 0 && Math.hypot(dx, dz) < hitThreshold) {
+          const dx = eb.position.x - camera.position.x;
+          const dy = eb.position.y - (camera.position.y - 0.35);
+          const dz = eb.position.z - camera.position.z;
+
+          if (invulnTimer <= 0 && Math.hypot(dx, dy, dz) < hitThreshold) {
             playerHp -= 1;
             invulnTimer = 1.0;
             document.getElementById('playerHpText').textContent = `HP: ${playerHp}`;
@@ -567,9 +585,10 @@
           }
 
           if (
-            Math.abs(eb.position.x) > 18 ||
-            eb.position.z > 18 ||
-            eb.position.z < -18
+            eb.position.z > camera.position.z + 4 ||
+            Math.abs(eb.position.x) > 20 ||
+            eb.position.y < FLOOR_Y - 1 ||
+            eb.position.y > 12
           ) {
             removeEnemyBullet(i);
           }
