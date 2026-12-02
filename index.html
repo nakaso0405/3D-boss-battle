@@ -3,56 +3,79 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>3D迷路プロトタイプ</title>
-  <!-- Three.jsの読み込み -->
+  <title>3D迷路バトル（ベース版）</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
-    body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
-    #ui { position: absolute; top: 10px; left: 10px; color: white; font-family: sans-serif; pointer-events: none; }
+    body { margin: 0; overflow: hidden; background: #000; touch-action: none; user-select: none; }
+    #ui { position: absolute; top: 12px; left: 12px; color: #0f8; font-family: monospace; font-size: 14px; pointer-events: none; text-shadow: 1px 1px 2px #000; }
     #crosshair {
-      position: absolute; top: 50%; left: 50%; width: 16px; height: 16px;
-      margin: -8px 0 0 -8px; border: 2px solid rgba(0, 255, 100, 0.8); border-radius: 50%;
+      position: absolute; top: 50%; left: 50%; width: 18px; height: 18px;
+      margin: -9px 0 0 -9px; border: 2px solid rgba(0, 255, 136, 0.8); border-radius: 50%;
       pointer-events: none;
     }
+    #fire-btn {
+      position: absolute; bottom: 30px; right: 30px; width: 75px; height: 75px;
+      border-radius: 50%; background: rgba(255, 60, 60, 0.45); border: 2px solid rgba(255, 100, 100, 0.9);
+      color: white; font-weight: bold; font-family: sans-serif; font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #fire-btn:active { background: rgba(255, 60, 60, 0.8); transform: scale(0.95); }
   </style>
 </head>
 <body>
-  <div id="ui">左半分ドラッグ：移動 / 右半分ドラッグ：視点回転</div>
+  <div id="ui">左ドラッグ:移動 / 右ドラッグ:視点</div>
   <div id="crosshair"></div>
+  <div id="fire-btn">FIRE</div>
 
   <script>
-    // --- 1. 迷路データ（1が壁、0が通路） ---
-    // ※ここを自動生成関数に差し替えれば毎回違う迷路になる
-    const mazeMap = [
-      [1,1,1,1,1,1,1,1,1],
-      [1,0,0,0,1,0,0,0,1],
-      [1,0,1,0,1,0,1,0,1],
-      [1,0,1,0,0,0,1,0,1],
-      [1,0,1,1,1,0,1,0,1],
-      [1,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,1,1,1]
-    ];
-    const CELL_SIZE = 4; // 1マスの広さ
+    // --- 1. 迷路の自動生成（穴掘り法・必ず奇数サイズにする） ---
+    const MAZE_SIZE = 11; 
+    const CELL_SIZE = 4;
 
-    // --- 2. Three.js 基本セットアップ ---
+    function generateMaze(size) {
+      // すべて壁(1)で初期化
+      const map = Array.from({ length: size }, () => Array(size).fill(1));
+
+      function carve(x, z) {
+        map[z][x] = 0;
+        // 上下左右の2マス先をランダムな順で調べる
+        const dirs = [[0, -2], [0, 2], [-2, 0], [2, 0]].sort(() => Math.random() - 0.5);
+        for (let [dx, dz] of dirs) {
+          const nx = x + dx;
+          const nz = z + dz;
+          if (nx > 0 && nx < size - 1 && nz > 0 && nz < size - 1 && map[nz][nx] === 1) {
+            map[z + dz / 2][x + dx / 2] = 0; // 間の壁を壊す
+            carve(nx, nz);
+          }
+        }
+      }
+      carve(1, 1); // (1,1)から掘り始める
+      return map;
+    }
+
+    const mazeMap = generateMaze(MAZE_SIZE);
+
+    // --- 2. Three.js シーン構築 ---
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x000000, 1, 25); // 遠くを暗くして迷路感を出す
+    scene.fog = new THREE.Fog(0x050814, 1, 24);
+    scene.background = new THREE.Color(0x050814);
 
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     document.body.appendChild(renderer.domElement);
 
-    // ライト（プレイヤーの周囲を照らすライト）
-    const light = new THREE.PointLight(0xffffff, 1.5, 20);
+    // プレイヤー周囲を照らすライト ＋ 全体のうっすらした環境光
+    const light = new THREE.PointLight(0xffffff, 1.4, 22);
     scene.add(light);
+    scene.add(new THREE.AmbientLight(0x334466, 0.6));
 
-    // --- 3. 迷路の3Dブロックを生成 ---
+    // 壁・床・天井の生成
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, CELL_SIZE, CELL_SIZE);
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x3366cc, roughness: 0.7 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a5298, roughness: 0.6 });
 
-    for (let z = 0; z < mazeMap.length; z++) {
-      for (let x = 0; x < mazeMap[z].length; x++) {
+    for (let z = 0; z < MAZE_SIZE; z++) {
+      for (let x = 0; x < MAZE_SIZE; x++) {
         if (mazeMap[z][x] === 1) {
           const wall = new THREE.Mesh(wallGeo, wallMat);
           wall.position.set(x * CELL_SIZE, CELL_SIZE / 2, z * CELL_SIZE);
@@ -61,41 +84,60 @@
       }
     }
 
-    // 床の生成
-    const floorGeo = new THREE.PlaneGeometry(100, 100);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const planeGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
+    const floor = new THREE.Mesh(planeGeo, new THREE.MeshStandardMaterial({ color: 0x1a1a24 }));
     floor.rotation.x = -Math.PI / 2;
+    floor.position.set((MAZE_SIZE * CELL_SIZE) / 2 - CELL_SIZE / 2, 0, (MAZE_SIZE * CELL_SIZE) / 2 - CELL_SIZE / 2);
     scene.add(floor);
 
-    // --- 4. プレイヤー状態と壁の当たり判定 ---
+    // --- 3. プレイヤーと当たり判定 ---
     const player = { x: 1 * CELL_SIZE, z: 1 * CELL_SIZE, yaw: 0 };
 
-    function isWall(nx, nz) {
-      const margin = 0.6; // 壁にめり込まないための余白
-      const checkPoints = [
+    function isWall(nx, nz, margin = 0.6) {
+      const points = [
         [nx + margin, nz + margin], [nx - margin, nz + margin],
         [nx + margin, nz - margin], [nx - margin, nz - margin]
       ];
-      for (let [px, pz] of checkPoints) {
-        const gridX = Math.round(px / CELL_SIZE);
-        const gridZ = Math.round(pz / CELL_SIZE);
-        if (mazeMap[gridZ] && mazeMap[gridZ][gridX] === 1) return true;
+      for (let [px, pz] of points) {
+        const gx = Math.round(px / CELL_SIZE);
+        const gz = Math.round(pz / CELL_SIZE);
+        if (!mazeMap[gz] || mazeMap[gz][gx] === 1) return true;
       }
       return false;
     }
 
-    // --- 5. スマホのマルチタッチ操作（左：移動、右：視点） ---
-    let moveTouchId = null, moveStart = { x: 0, y: 0 }, moveVec = { x: 0, z: 0 };
-    let lookTouchId = null, lastLookX = 0;
+    // --- 4. 弾（ショット）の仕組み ---
+    const bullets = [];
+    const bulletGeo = new THREE.SphereGeometry(0.2, 8, 8);
+    const bulletMat = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
+
+    function shoot() {
+      const mesh = new THREE.Mesh(bulletGeo, bulletMat);
+      // 少し前方の目の高さから発射
+      const dirX = -Math.sin(player.yaw);
+      const dirZ = -Math.cos(player.yaw);
+      mesh.position.set(player.x + dirX * 0.8, 1.6, player.z + dirZ * 0.8);
+      scene.add(mesh);
+
+      bullets.push({ mesh, vx: dirX * 0.45, vz: dirZ * 0.45, life: 60 });
+    }
+
+    document.getElementById("fire-btn").addEventListener("touchstart", (e) => {
+      e.stopPropagation(); // 視点回転のタッチと干渉しないようにする
+      shoot();
+    });
+
+    // --- 5. マルチタッチ操作 ---
+    let moveId = null, moveStart = { x: 0, y: 0 }, moveVec = { x: 0, z: 0 };
+    let lookId = null, lastLookX = 0;
 
     window.addEventListener("touchstart", (e) => {
       for (let t of e.changedTouches) {
-        if (t.clientX < window.innerWidth / 2 && moveTouchId === null) {
-          moveTouchId = t.identifier;
+        if (t.clientX < window.innerWidth / 2 && moveId === null) {
+          moveId = t.identifier;
           moveStart = { x: t.clientX, y: t.clientY };
-        } else if (t.clientX >= window.innerWidth / 2 && lookTouchId === null) {
-          lookTouchId = t.identifier;
+        } else if (t.clientX >= window.innerWidth / 2 && lookId === null) {
+          lookId = t.identifier;
           lastLookX = t.clientX;
         }
       }
@@ -103,16 +145,15 @@
 
     window.addEventListener("touchmove", (e) => {
       for (let t of e.changedTouches) {
-        if (t.identifier === moveTouchId) {
+        if (t.identifier === moveId) {
           const dx = t.clientX - moveStart.x;
           const dy = t.clientY - moveStart.y;
           const dist = Math.min(Math.hypot(dx, dy), 50) / 50;
           const angle = Math.atan2(dy, dx);
           moveVec.x = Math.cos(angle) * dist;
           moveVec.z = Math.sin(angle) * dist;
-        } else if (t.identifier === lookTouchId) {
-          const deltaX = t.clientX - lastLookX;
-          player.yaw -= deltaX * 0.007; // 視点の回転速度
+        } else if (t.identifier === lookId) {
+          player.yaw -= (t.clientX - lastLookX) * 0.007;
           lastLookX = t.clientX;
         }
       }
@@ -120,17 +161,24 @@
 
     window.addEventListener("touchend", (e) => {
       for (let t of e.changedTouches) {
-        if (t.identifier === moveTouchId) { moveTouchId = null; moveVec = { x: 0, z: 0 }; }
-        if (t.identifier === lookTouchId) { lookTouchId = null; }
+        if (t.identifier === moveId) { moveId = null; moveVec = { x: 0, z: 0 }; }
+        if (t.identifier === lookId) { lookId = null; }
       }
+    });
+
+    // 画面リサイズ対応
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
     // --- 6. メインループ ---
     function animate() {
       requestAnimationFrame(animate);
 
-      // 向いている方向に合わせて前後左右の移動量を計算
-      const speed = 0.1;
+      // 移動処理
+      const speed = 0.11;
       const forwardX = -Math.sin(player.yaw);
       const forwardZ = -Math.cos(player.yaw);
       const rightX = Math.cos(player.yaw);
@@ -139,14 +187,25 @@
       const vx = (forwardX * -moveVec.z + rightX * moveVec.x) * speed;
       const vz = (forwardZ * -moveVec.z + rightZ * moveVec.x) * speed;
 
-      // X軸とZ軸を別々に判定すると、壁に沿って滑らかに移動できる
       if (!isWall(player.x + vx, player.z)) player.x += vx;
       if (!isWall(player.x, player.z + vz)) player.z += vz;
 
-      // カメラとライトの位置を更新
       camera.position.set(player.x, 1.8, player.z);
       camera.rotation.y = player.yaw;
       light.position.copy(camera.position);
+
+      // 弾の更新と壁の当たり判定
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.mesh.position.x += b.vx;
+        b.mesh.position.z += b.vz;
+        b.life--;
+
+        if (b.life <= 0 || isWall(b.mesh.position.x, b.mesh.position.z, 0.2)) {
+          scene.remove(b.mesh);
+          bullets.splice(i, 1);
+        }
+      }
 
       renderer.render(scene, camera);
     }
